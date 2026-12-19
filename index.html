@@ -144,18 +144,34 @@ function speckle(g, w, h, n, a, light) {
 }
 function rep(tex, rx, ry) { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return t; }
 
-const asphaltTex = canvasTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#5b5c60'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 9; i++) { g.fillStyle = rnd() < .5 ? 'rgba(40,40,44,.18)' : 'rgba(130,130,136,.14)'; g.fillRect(rnd() * w, rnd() * h, R(60, 220), R(40, 180)); }
-  g.fillStyle = 'rgba(20,20,22,.13)'; g.fillRect(0, h * .2, w, h * .12); g.fillRect(0, h * .68, w, h * .12);
-  speckle(g, w, h, 9000, .4, false); speckle(g, w, h, 5000, .3, true);
-  g.strokeStyle = 'rgba(25,25,28,.75)'; g.lineWidth = 1.5;
-  for (let i = 0; i < 12; i++) { let x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 12; k++) { x += R(-16, 16); y += R(-10, 16); g.lineTo(x, y); } g.stroke(); }
-  for (let i = 0; i < 6; i++) {
-    const x = rnd() * w, y = rnd() * h, rx = R(8, 22), ry = R(6, 14);
-    g.fillStyle = 'rgba(122,118,112,.7)'; g.beginPath(); g.ellipse(x, y, rx + 3, ry + 3, 0, 0, 7); g.fill();
-    g.fillStyle = 'rgba(42,41,43,.8)'; g.beginPath(); g.ellipse(x, y, rx * .8, ry * .8, 0, 0, 7); g.fill();
-  }
+
+// ---- photo-like procedural textures (per-pixel periodic noise)
+const PNT = new Float32Array(256 * 256); for (let i = 0; i < PNT.length; i++) PNT[i] = rnd();
+function pn(x, y, per) { return pn2(x, y, per, per); }
+function pn2(x, y, px, py) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const x0 = ((xi % px) + px) % px, x1 = (x0 + 1) % px, y0 = ((yi % py) + py) % py, y1 = (y0 + 1) % py;
+  const a = PNT[(y0 & 255) * 256 + (x0 & 255)], b = PNT[(y0 & 255) * 256 + (x1 & 255)], c = PNT[(y1 & 255) * 256 + (x0 & 255)], d = PNT[(y1 & 255) * 256 + (x1 & 255)];
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+function tfbm(u, v, base, oct) { let s = 0, a = .5, n = base; for (let o = 0; o < oct; o++) { s += a * pn(u * n, v * n, n); n *= 2; a *= .5; } return s / (1 - Math.pow(.5, oct)) * .5 + .0; }
+function pixTex(size, fn, post) {
+  const S = isTouch ? Math.round(size * .75) : size, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), id = g.createImageData(S, S), d = id.data;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = fn(x / S, y / S), i = (y * S + x) * 4; d[i] = clamp(o[0], 0, 255); d[i + 1] = clamp(o[1], 0, 255); d[i + 2] = clamp(o[2], 0, 255); d[i + 3] = 255; }
+  g.putImageData(id, 0, 0); if (post) post(g, S);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANISO; return t;
+}
+const asphaltTex = pixTex(512, (u, v) => {
+  const m = tfbm(u, v, 4, 5), f = pn(u * 256, v * 256, 256), f2 = pn(u * 128 + 7, v * 128, 128), patch = pn(u * 5, v * 5, 5);
+  let b = 74 + (m - .5) * 46 + (f - .5) * 40 + (f2 - .5) * 22; if (patch > .66) b -= 16 * smooth(.66, .78, patch);
+  if (f > .93) b += 38; if (f < .06) b -= 26;
+  return [b * .98, b, b * 1.04];
+}, (g, S) => {
+  g.lineCap = 'round';
+  for (let i = 0; i < 10; i++) { let x = rnd() * S, y = rnd() * S; g.strokeStyle = `rgba(15,15,17,${R(.45, .8)})`; g.lineWidth = R(.8, 1.8); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 16; k++) { x += R(-14, 14); y += R(-8, 14); g.lineTo(x, y); } g.stroke(); }
+  for (let i = 0; i < 4; i++) { const x = rnd() * S, y = rnd() * S, rx = R(10, 26), ry = R(6, 14); g.fillStyle = 'rgba(30,30,32,.6)'; g.beginPath(); g.ellipse(x, y, rx, ry, rnd() * 3, 0, 7); g.fill(); g.strokeStyle = 'rgba(120,118,112,.5)'; g.lineWidth = 2; g.stroke(); }
+  g.fillStyle = 'rgba(20,20,22,.16)'; g.fillRect(0, S * .22, S, S * .1); g.fillRect(0, S * .66, S, S * .1);
 });
 asphaltTex.minFilter = THREE.LinearMipmapLinearFilter;
 const cobbleTex = canvasTex(256, 256, (g, w, h) => {
@@ -166,19 +182,24 @@ const cobbleTex = canvasTex(256, 256, (g, w, h) => {
   }
   speckle(g, w, h, 1500, .25, true);
 });
-const grassTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#5f8f3d'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2500; i++) { g.fillStyle = `hsla(${R(70, 105)},${R(35, 55)}%,${R(22, 42)}%,.45)`; g.fillRect(rnd() * w, rnd() * h, R(1, 3), R(2, 6)); }
-  for (let i = 0; i < 12; i++) { g.fillStyle = 'rgba(120,100,60,.18)'; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, R(10, 30), R(6, 16), 0, 0, 7); g.fill(); }
+const grassTex = pixTex(512, (u, v) => {
+  const m = tfbm(u, v, 3, 5), blade = pn(u * 160, v * 40, 160), blade2 = pn(u * 300 + 5, v * 70, 300), dry = pn(u * 12 + 2, v * 12, 12), clov = pn(u * 64, v * 64, 64);
+  let r = 66 + m * 38, g = 96 + m * 46, b = 44 + m * 16;
+  const bl = (blade - .5) * 56 + (blade2 - .5) * 34; r += bl * .6; g += bl; b += bl * .3;
+  const dr = smooth(.6, .9, dry) * .45; r += dr * 40; g += dr * 10; b -= dr * 2;
+  if (clov > .86) { r += 12; g += 22; b += 14; }
+  if (pn(u * 140 + 9, v * 140, 140) > .965) { r += 90; g += 80; b += 30; }
+  return [r, g, b];
 });
-const concreteTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#a5a49f'; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, 3000, .3, false); speckle(g, w, h, 2500, .25, true);
-  g.strokeStyle = 'rgba(60,60,58,.55)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h); g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
-});
-const gravelTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#8b8378'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 3500; i++) { g.fillStyle = `hsla(${R(25, 45)},${R(4, 14)}%,${R(30, 62)}%,.7)`; g.fillRect(rnd() * w, rnd() * h, R(1, 4), R(1, 3)); }
+const concreteTex = pixTex(256, (u, v) => {
+  const m = tfbm(u, v, 4, 4), f = pn(u * 128, v * 128, 128), st = pn(u * 8 + 3, v * 8, 8);
+  let b = 158 + (m - .5) * 36 + (f - .5) * 30 - (st > .7 ? 14 * smooth(.7, .85, st) : 0);
+  return [b, b * .985, b * .95];
+}, (g, S) => { g.strokeStyle = 'rgba(55,55,52,.7)'; g.lineWidth = 2; g.strokeRect(0, 0, S, S); g.beginPath(); g.moveTo(S / 2, 0); g.lineTo(S / 2, S); g.stroke(); g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 1; for (let i = 0; i < 4; i++) { let x = rnd() * S, y = rnd() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += R(-9, 9); y += R(-9, 9); g.lineTo(x, y); } g.stroke(); } });
+const gravelTex = pixTex(256, (u, v) => {
+  const c = pn(u * 64, v * 64, 64), c2 = pn(u * 128 + 3, v * 128, 128), m = tfbm(u, v, 4, 3);
+  const k = .5 + (c - .5) * .9 + (c2 - .5) * .5; const tint = pn(u * 32 + 9, v * 32, 32);
+  let b = 90 + k * 90 + (m - .5) * 20; return [b * (1 + (tint - .5) * .12), b * .96, b * (.88 - (tint - .5) * .1)];
 });
 const waterTex = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#4f7a74'; g.fillRect(0, 0, w, h);
@@ -208,7 +229,10 @@ function roofMat(kind, color) {
     } else {
       for (let x = 0; x < w; x += 16) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x + 2, 0, 2, h); }
       speckle(g, w, h, 600, .25, false);
+      for (let i = 0; i < 6; i++) { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(120,60,30,0)'); gr.addColorStop(.5, `rgba(120,60,30,${R(.1, .3)})`); gr.addColorStop(1, 'rgba(120,60,30,0)'); g.fillStyle = gr; g.fillRect(rnd() * w, 0, R(3, 9), h); }
     }
+    speckle(g, w, h, 900, .18, false);
+    if (kind === 'tile') for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(70,90,40,${R(.08, .22)})`; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, R(6, 22), R(4, 12), rnd() * 3, 0, 7); g.fill(); }
   });
   const m = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === 'tile' ? .85 : .5, metalness: kind === 'tile' ? 0 : .35, side: THREE.DoubleSide });
   roofCache.set(key, m); return m;
@@ -1313,17 +1337,25 @@ const tileMats = [];
 function tileMat(i) {
   if (tileMats[i]) return tileMats[i];
   const o = FSTYLES[i], ppm = isTouch ? 40 : 64, W = Math.round(6.8 * ppm), Hh = Math.round(3.1 * ppm), c = document.createElement('canvas'); c.width = W; c.height = Hh;
-  const g = c.getContext('2d'); g.fillStyle = o.base; g.fillRect(0, 0, W, Hh);
-  if (o.style === 'brick' || o.style === 'unfinished') {
-    const bw = .25 * ppm, bh = .075 * ppm, sil = o.style === 'unfinished';
-    g.fillStyle = sil ? '#9a9486' : '#8d857a'; g.fillRect(0, 0, W, Hh);
-    for (let r = 0; r * bh < Hh; r++) for (let x = -(r % 2) * bw / 2; x < W; x += bw) { g.fillStyle = shade(sil ? '#d8d0b0' : o.base, R(-22, 16)); g.fillRect(x + .6, r * bh + .6, bw - 1.2, bh - 1.2); }
-  } else {
-    speckle(g, W, Hh, W * Hh / 70, .05, false); speckle(g, W, Hh, W * Hh / 90, .05, true);
-    for (let k = 0; k < 40; k++) { const x = rnd() * W, gr = g.createLinearGradient(0, 0, 0, Hh); gr.addColorStop(0, 'rgba(60,50,40,0)'); gr.addColorStop(.5, `rgba(60,50,40,${R(.03, .1)})`); gr.addColorStop(1, 'rgba(60,50,40,0)'); g.fillStyle = gr; g.fillRect(x, 0, R(2, 9), Hh); }
-    for (let k = 0; k < 10; k++) { g.fillStyle = `rgba(255,255,255,${R(.03, .08)})`; g.beginPath(); g.ellipse(rnd() * W, rnd() * Hh, R(20, 80), R(10, 40), 0, 0, 7); g.fill(); }
+  const g = c.getContext('2d'), id = g.createImageData(W, Hh), d = id.data, bc = new THREE.Color(o.base), br = bc.r * 255, bg = bc.g * 255, bb = bc.b * 255;
+  const isB = o.style === 'brick' || o.style === 'unfinished', sil = o.style === 'unfinished';
+  const sr = sil ? 216 : br, sg = sil ? 208 : bg, sb = sil ? 176 : bb;
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const u = x / W, v = y / Hh, k = (y * W + x) * 4, m = tfbm(u, v, 3, 4), stain = pn2(u * 34, v * 3, 34, 3), dirt = smooth(.55, 1, v), grain = pn2(u * 230, v * 105, 230, 105) - .5;
+    let r, gg, b;
+    if (isB) {
+      const row = Math.floor(v * 40), off = row % 2 ? .5 : 0, cx = u * 27 + off, bi = Math.floor(cx), fx = cx - bi, fy = v * 40 - row, hh = hash(bi * 1.7 + 3, row * 2.3);
+      if (fx < .045 || fy < .12) { r = 150; gg = 144; b = 134; } else { const vv = .78 + hh * .4 + grain * .25; r = sr * vv; gg = sg * vv; b = sb * vv; }
+      const st2 = smooth(.55, .85, stain) * .22; r *= 1 - st2; gg *= 1 - st2; b *= 1 - st2 * .9;
+    } else {
+      const vv = 1 + (m - .5) * .16 + grain * .09 - smooth(.55, .85, stain) * .12 - dirt * .06;
+      r = br * vv; gg = bg * vv; b = bb * vv;
+      const fl = smooth(.9, .96, pn2(u * 16 + 3, v * 8 + 2, 16, 8)) * .85; if (fl > 0) { const q = .75 + grain * .5; r = r * (1 - fl) + 168 * q * fl; gg = gg * (1 - fl) + 98 * q * fl; b = b * (1 - fl) + 74 * q * fl; }
+    }
+    d[k] = clamp(r, 0, 255); d[k + 1] = clamp(gg, 0, 255); d[k + 2] = clamp(b, 0, 255); d[k + 3] = 255;
   }
-  g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, Hh - 3, W, 3); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, W, 2);
+  g.putImageData(id, 0, 0);
+  g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, Hh - 3, W, 3); g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(0, 0, W, 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXANISO;
   return tileMats[i] = new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: o.style ? 2.2 : .6, roughness: .93, vertexColors: true });
 }
@@ -1455,7 +1487,7 @@ function _buildReal(data) {
     let [wd, rank] = RT[hw]; const tw = parseFloat(w.t.width); if (tw > 1 && tw < 25) wd = tw;
     const sf = w.t.surface || '', surf = (hw === 'track' || /gravel|ground|dirt|unpaved|compacted|earth|sand|grass|fine_gravel/.test(sf)) ? 'gravel' : /paving|cobble|sett|stone/.test(sf) ? 'cobble' : (['footway', 'path', 'cycleway', 'steps'].includes(hw) ? 'gravel' : 'asphalt');
     const q = densify(w.p, 5);
-    const yo = .09 + rank * .035;
+    const yo = .04 + rank * .015;
     const g = ribbon(q, wd / 2, 0, (x, z) => H(x, z) + yo, surf === 'cobble' ? 3.5 : 6, surf === 'cobble' ? 3.5 : 6);
     const key = surf + '|' + rank; let b = roadBatches.get(key); if (!b) roadBatches.set(key, b = new Batch(false)); b.add(g, null);
     for (let i = 1; i < q.length; i++) roadGrid.add(q[i - 1][0], q[i - 1][1], q[i][0], q[i][1], wd);
@@ -1466,7 +1498,7 @@ function _buildReal(data) {
         const a = d[i - 1], c = d[i]; s += 1;
         if (Math.floor(s / 4.5) % 2 === 0) { const g2 = ribbon([a, c], .08, 0, (x, z) => H(x, z) + yo + .02); mark.add(g2, null); }
       }
-      for (const sd of [-1, 1]) walk.add(ribbon(q, .85, sd * (wd / 2 + .95), (x, z) => H(x, z) + .17, 2.2, 2.2), null);
+      for (const sd of [-1, 1]) walk.add(ribbon(q, .85, sd * (wd / 2 + .95), (x, z) => H(x, z) + .12, 2.2, 2.2), null);
     }
   }
   for (const [key, b] of roadBatches) {
@@ -1524,7 +1556,7 @@ function _buildReal(data) {
       const nx = dz / len, nz = -dx / len, k = pos.length / 3, u0 = cum / 6.8, u1 = (cum + len) / 6.8; cum += len;
       pos.push(p[0], bot, p[1], q[0], bot, q[1], q[0], top, q[1], p[0], top, p[1]);
       for (let m = 0; m < 4; m++) nor.push(nx, 0, nz);
-      { const ao = Math.min(1, .5 + (top - bot) * .06); col.push(ao * .62, ao * .6, ao * .58, ao * .62, ao * .6, ao * .58, 1, 1, 1, 1, 1, 1); }
+      { const ao = Math.min(1, .5 + (top - bot) * .06); col.push(ao * .78, ao * .77, ao * .76, ao * .78, ao * .77, ao * .76, 1, 1, 1, 1, 1, 1); }
       uv.push(u0, (bot - fl) / 3.1, u1, (bot - fl) / 3.1, u1, (top - fl) / 3.1, u0, (top - fl) / 3.1);
       idx.push(k, k + 2, k + 1, k, k + 3, k + 2);
     }
@@ -1848,7 +1880,7 @@ function updateTrafficReal(dt) {
     if (c.s > c.c.len - 2) { c.s = c.c.len - 2; c.dir = -1; } else if (c.s < 2) { c.s = 2; c.dir = 1; }
     const p = atS(c.c, c.s), tx = p.tx * c.dir, tz = p.tz * c.dir, x = p.x - tz * c.off, z = p.z + tx * c.off;
     const ry = Math.atan2(tx, tz), gh = groundH(x, z), pitch = -Math.atan2(groundH(x + tx * 2, z + tz * 2) - groundH(x - tx * 2, z - tz * 2), 4);
-    c.cx = x; c.cz = z; c.ry = ry; c.mesh.position.set(x, gh, z); c.mesh.rotation.set(pitch, ry, 0);
+    c.cx = x; c.cz = z; c.ry = ry; c.mesh.position.set(x, gh + .1, z); c.mesh.rotation.set(pitch, ry, 0);
     for (const w of c.mesh.userData.wheels) w.children.forEach(m => m.rotation.x += c.v * dt / .36);
   }
 }
@@ -1900,7 +1932,7 @@ function frame() {
   if (MINI && (miniT += dt) > .1) { miniT = 0; drawMini(); }
   if (REAL) { updateTrafficReal(dt); updatePedsReal(dt, T); } else { updateTraffic(dt, T); updatePeds(dt, T); updateSignals(T); }
   waterMat.map.offset.y -= dt * .02;
-  const gy = groundH(st.x, st.z); player.position.set(st.x, gy, st.z); player.rotation.y = st.h; if (REAL) player.rotation.x = -Math.atan2(groundH(st.x + Math.sin(st.h) * 2, st.z + Math.cos(st.h) * 2) - groundH(st.x - Math.sin(st.h) * 2, st.z - Math.cos(st.h) * 2), 4); player.rotation.z = -st.steer * Math.min(Math.abs(fwd) / 60, 1) * .05;
+  const gy = groundH(st.x, st.z); player.position.set(st.x, gy + (REAL ? .1 : 0), st.z); player.rotation.y = st.h; if (REAL) player.rotation.x = -Math.atan2(groundH(st.x + Math.sin(st.h) * 2, st.z + Math.cos(st.h) * 2) - groundH(st.x - Math.sin(st.h) * 2, st.z - Math.cos(st.h) * 2), 4); player.rotation.z = -st.steer * Math.min(Math.abs(fwd) / 60, 1) * .05;
   player.userData.wheels.forEach((w, i) => { w.children.forEach(c => c.rotation.x = st.spin); if (i < 2) w.rotation.y = st.steer * .45 * (player.userData.steerSign || 1); });
   if (!window.__freecam) {
   camH += angleDiff(st.h, camH) * Math.min(1, 4 * dt);
