@@ -1329,12 +1329,12 @@ function drawMini() {
 
 // ---- main loader
 async function loadReal() {
-  let demFail = false;
+  let demFail = false, phase = 'старт';
   try {
     setStatus('Вантажу справжню карту Буштина (OpenStreetMap)…');
     let data = null; try { data = JSON.parse(localStorage.getItem('bush_real_v2')); } catch (e) { }
     if (!data || !data.osm || !data.origin) {
-      const o = await findOrigin();
+      phase = 'пошук перехрестя'; const o = await findOrigin(); phase = 'будинки/дороги';
       setStatus('Вантажу будинки й дороги…');
       const { lat0, lon0 } = o, R = REALCFG.R, ar = `(around:${R},${lat0.toFixed(6)},${lon0.toFixed(6)})`;
       const osm = await overpass(`[out:json][timeout:90];(way["highway"]${ar};way["building"]${ar};way["waterway"]${ar};way["natural"~"^(water|wood|scrub)$"]${ar};way["landuse"~"^(forest|farmland|meadow|grass|residential|orchard|cemetery|reservoir|industrial|commercial|retail|vineyard|village_green)$"]${ar};);out geom;`);
@@ -1342,18 +1342,18 @@ async function loadReal() {
     }
     const proj = mkProj(data.origin.lat0, data.origin.lon0, data.origin.ang);
     if (!data.dem) {
-      setStatus('Вантажу рельєф (висоти)…');
+      phase = 'рельєф'; setStatus('Вантажу рельєф (висоти)…');
       try { data.dem = await fetchDEM(proj); } catch (e) { demFail = true; data.dem = null; }
     }
     try { localStorage.setItem('bush_real_v2', JSON.stringify(data)); } catch (e) { }
-    setStatus('Будую село…');
+    phase = 'побудова'; setStatus('Будую село…');
     await new Promise(r => setTimeout(r, 40));
     buildRealWorld(data);
     setStatus(demFail ? 'Справжні будинки й дороги готові (рельєф не завантажився — земля рівна)' : 'Готово: справжні будинки, дороги й рельєф', 6000);
   } catch (e) {
     console.error(e);
     try { localStorage.removeItem('bush_real_v2'); } catch (e2) { }
-    setStatus('Справжня карта не завантажилась: ' + (e && e.message || e) + '. Торкнись тут — спробувати ще раз. (Відкривай файл у звичайному браузері, не в переглядачі месенджера.)'); statusEl.style.pointerEvents = 'auto'; statusEl.style.cursor = 'pointer'; statusEl.onclick = () => { statusEl.onclick = null; statusEl.style.pointerEvents = 'none'; loadReal(); }; document.querySelector('#title i').textContent = '⚠ схематична карта — OSM не завантажилась, онови сторінку';
+    setStatus('v7 · Справжня карта не завантажилась [етап: ' + phase + ']: ' + (e && e.message || e) + ' · ' + String(e && e.stack || '').split('\n').slice(0, 2).join(' ← ').slice(0, 160) + '. Торкнись тут — спробувати ще раз. (Відкривай файл у звичайному браузері, не в переглядачі месенджера.)'); statusEl.style.pointerEvents = 'auto'; statusEl.style.cursor = 'pointer'; statusEl.onclick = () => { statusEl.onclick = null; statusEl.style.pointerEvents = 'none'; loadReal(); }; document.querySelector('#title i').textContent = 'v7 ⚠ схематична карта — OSM не завантажилась, онови сторінку';
   }
 }
 function buildRealWorld(data) {
